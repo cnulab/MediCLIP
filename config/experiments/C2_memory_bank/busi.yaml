@@ -1,0 +1,73 @@
+# NOTE: the tracked C2/C3 results come from the baseline runs (score_ablation: true), which score the
+# same trained model with and without this change. This config switches the change on for a run of
+# its own (e.g. to use it as the main score); such a run is a separate training run, so expect 1-3
+# points of run-to-run noise when comparing it with the baseline.
+# --- experiment tracking (read by tools/collect_results.py, ignored by training) ---
+exp_name: busi_C2_memory_bank
+exp_type: major             # baseline | major | variation
+exp_change: "C2"
+exp_description: "Memory-bank scoring fused 50/50 with the text map (test-time only, no training change; standalone run)"
+# ------------------------------------------------------------------------------
+version: v1.0.0
+random_seed: 100
+
+data_root: data
+
+train_dataset: busi
+test_datasets: [busi]
+
+epoch: 50
+batch_size: 8
+
+print_freq_step: 10
+val_freq_epoch: 5
+
+image_size: 224
+model_name: ViT-L-14
+layers_out: [12,18,24]
+
+anomaly_tasks:
+  CutpasteTask: 0.25
+  GaussIntensityChangeTask: 0.25
+  SourceTask: 0.25
+  IdentityTask: 0.25
+
+prompt_maker: coop
+n_learnable_token: 8
+CSC: True
+class_token_positions: [end]
+
+save_root: results
+
+prompts:
+  normal: [
+    normal,
+    healthy,
+    negative,
+    unremarkable,
+    clear,
+    asymptomatic,
+    normal findings,
+    no findings,
+    in good health,
+    no evidence of disease
+  ]
+
+  abnormal: [
+        abnormal,
+        positive,
+        symptomatic,
+        disease,
+        lesion,
+        pathological,
+        impaired,
+        evidence of disease,
+        abnormal finding,
+        pathological condition,
+        pathological abnormality
+  ]
+# [added] keep raw evaluation data (per-image scores, last-3 checkpoints, final maps) in results/<run>/eval/
+save_eval_outputs: true
+# [added] C2: memory-bank scoring at test time ('fused' = text map + memory map, 'only' = memory map)
+memory_bank: fused
+memory_weight: 0.5

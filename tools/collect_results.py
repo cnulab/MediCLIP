@@ -2,17 +2,23 @@
 [added, not in original code]
 Update the experiment tracker. You never edit the CSVs by hand: just run this after training.
 
-    C:\\Users\\ishar\\anaconda3\\envs\\mediclip\\python.exe tools/collect_results.py
+    python tools/collect_results.py        # in the `mediclip` conda env
 
 What it does
 1. Scans results/*/logger.log for FINISHED runs of experiment configs (configs that have an
    `exp_name` label, see config/experiments/). Ignored: runs started with --epochs (smoke tests),
    unfinished runs, and configs without `exp_name`.
 2. Adds new runs to experiments/runs.csv (one row per run) and recomputes all metrics.
-3. Writes experiments/curves.csv (AUROC + training loss per validation epoch) for figures.
+3. Writes experiments/curves.csv (AUROC + training loss per validation epoch) for figures, and
+   experiments/summary.csv (each experiment averaged over its seeds: mean ± std, paired Δ vs baseline).
 4. Regenerates the results table in experiments/EXPERIMENTS.md.
 
-To remove a run from the tracker, delete its row from runs.csv AND its results/<timestamp>/ folder.
+Runs with `score_ablation: true` also log the same trained model scored with the C2 / C3 test-time
+variants; each variant becomes its own row (column `variant`). Variants added later by re-scoring saved
+checkpoints (tools/rescore_checkpoints.py) are read from results/<run>/rescore.log.
+
+To remove a run from the tracker, move its results/<timestamp>/ folder into results/_archived/
+(rows whose log no longer exists are dropped).
 """
 import csv
 import glob
@@ -26,9 +32,11 @@ RUNS_CSV = os.path.join(EXP, "runs.csv")
 
 VAL_RE = re.compile(r"\((\w+)\): Epoch: (\d+), image auroc: ([0-9.]+)(?:, pixel_auroc: ([0-9.]+))?")
 LOSS_RE = re.compile(r"Epoch: \[(\d+)/\d+\]\s+Iter: \[\d+/\d+\]\s+Loss [0-9.]+ \(([0-9.]+)\)")
+VARIANT_RE = re.compile(r"\((\w+)\) variant ([\w.]+), Epoch: (\d+), image auroc: ([0-9.]+)(?:, pixel_auroc: ([0-9.]+))?")
+DECL_RE = re.compile(r"score variant ([\w.]+) \| type: (\w+) \| change: ([\w+]+) \| description: (.+)$")
 TYPE_ORDER = {"baseline": 0, "major": 1, "variation": 2}
 
-META_FIELDS = ["run_id", "dataset", "type", "change", "description", "seed", "config", "log", "date"]
+META_FIELDS = ["run_id", "dataset", "type", "change", "description", "seed", "config", "log", "date", "variant"]
 METRIC_FIELDS = ["mean_last3", "last", "best", "best_epoch", "delta_vs_baseline", "pixel_mean_last3"]
 
 
@@ -37,27 +45,38 @@ def find(pattern, text):
     return m.group(1) if m else None
 
 
-def parse_log(path, dataset):
-    """Validation AUROC per epoch and the training loss logged closest before each validation."""
+def parse_log(path, dataset, variant=""):
+    """Validation AUROC per epoch and the training loss logged closest before each validation.
+    With `variant`, the AUROC of that scoring variant (score_ablation runs) instead of the main score."""
     vals, loss = [], {}
+    rescore = os.path.join(os.path.dirname(path), "rescore.log")
+    if variant and os.path.exists(rescore) and not any(
+            VARIANT_RE.search(l) and VARIANT_RE.search(l).group(2) == variant
+            for l in open(path, encoding="utf-8", errors="replace")):
+        path = rescore          # this variant was only scored later, from the saved checkpoints
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
-            m = VAL_RE.search(line)
-            if m and m.group(1) == dataset:
-                vals.append((int(m.group(2)), float(m.group(3)), float(m.group(4)) if m.group(4) else None))
-                continue
+            if variant:
+                m = VARIANT_RE.search(line)
+                if m and m.group(1) == dataset and m.group(2) == variant:
+                    vals.append((int(m.group(3)), float(m.group(4)), float(m.group(5)) if m.group(5) else None))
+                    continue
+            else:
+                m = VAL_RE.search(line)
+                if m and m.group(1) == dataset:
+                    vals.append((int(m.group(2)), float(m.group(3)), float(m.group(4)) if m.group(4) else None))
+                    continue
             m = LOSS_RE.search(line)
             if m:
                 loss[int(m.group(1))] = float(m.group(2))  # running average reported at that epoch
     return vals, loss
 
 
-def discover_new_runs(known_logs):
+def discover_new_runs(known):
+    """known: set of (log, variant) pairs already in runs.csv."""
     new = []
     for log in sorted(glob.glob(os.path.join(ROOT, "results", "*", "logger.log"))):
         rel = os.path.relpath(log, ROOT).replace("\\", "/")
-        if rel in known_logs:
-            continue
         with open(log, encoding="utf-8", errors="replace") as f:
             head = f.read(20000)
         name = find(r"'exp_name': '([^']+)'", head)
@@ -71,7 +90,7 @@ def discover_new_runs(known_logs):
         if not vals or vals[-1][0] < n_epochs:              # unfinished / crashed
             continue
         seed = find(r"seed=(\w+)", head)
-        new.append({
+        row = {
             "run_id": f"{name}_s{seed}",
             "dataset": dataset,
             "type": find(r"'exp_type': '([^']+)'", head),
@@ -81,7 +100,27 @@ def discover_new_runs(known_logs):
             "config": find(r"config_path='([^']+)'", head),
             "log": rel,
             "date": find(r"^\[(\d{4}-\d\d-\d\d)", head),
-        })
+            "variant": "",
+        }
+        if (rel, "") not in known:
+            new.append(row)
+        # scoring variants of the same trained model (logged during training, or re-scored later)
+        decls = {}
+        for path in (log, os.path.join(os.path.dirname(log), "rescore.log")):
+            if os.path.exists(path):
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    for m in map(DECL_RE.search, f):
+                        if m:
+                            decls.setdefault(m.group(1), m.groups())
+        for v, typ, change, desc in decls.values():
+            if (rel, v) in known:
+                continue
+            if row["type"] == "baseline":
+                new.append(dict(row, run_id=f"{dataset}_{v}_s{seed}", type=typ, change=change,
+                                description=desc.strip(), variant=v))
+            else:   # e.g. the C1 model scored with C2+C3
+                new.append(dict(row, run_id=f"{name}+{v}_s{seed}", type=typ, change=f"{row['change']}+{change}",
+                                description=f"{row['description']}; scored with {desc.strip()}", variant=v))
     return new
 
 
@@ -89,13 +128,14 @@ def main():
     rows = []
     if os.path.exists(RUNS_CSV):
         with open(RUNS_CSV, newline="", encoding="utf-8") as f:
-            rows = [{k: r[k] for k in META_FIELDS} for r in csv.DictReader(f)]
-    new = discover_new_runs({r["log"] for r in rows})
+            rows = [{k: r.get(k) or "" for k in META_FIELDS} for r in csv.DictReader(f)]
+    rows = [r for r in rows if os.path.exists(os.path.join(ROOT, r["log"]))]   # archived runs drop out
+    new = discover_new_runs({(r["log"], r["variant"]) for r in rows})
     rows += new
 
     curves = []
     for r in rows:
-        vals, loss = parse_log(os.path.join(ROOT, r["log"]), r["dataset"])
+        vals, loss = parse_log(os.path.join(ROOT, r["log"]), r["dataset"], r["variant"])
         imgs = [v[1] for v in vals]
         b = max(range(len(imgs)), key=imgs.__getitem__)
         r.update(mean_last3=round(100 * statistics.mean(imgs[-3:]), 2), last=round(100 * imgs[-1], 2),
@@ -117,8 +157,12 @@ def main():
     write_csv(RUNS_CSV, rows, META_FIELDS[:6] + METRIC_FIELDS + META_FIELDS[6:])
     write_csv(os.path.join(EXP, "curves.csv"), curves,
               ["run_id", "dataset", "seed", "epoch", "image_auroc", "pixel_auroc", "train_loss"])
-    update_markdown(rows)
-    print(f"{len(rows)} runs in experiments/runs.csv ({len(new)} new); curves.csv and EXPERIMENTS.md updated")
+    summary = summarize(rows)
+    rnd = lambda v: round(v, 2) if isinstance(v, float) else v
+    write_csv(os.path.join(EXP, "summary.csv"), [{k: rnd(v) for k, v in x.items()} for x in summary],
+              list(summary[0].keys()))
+    update_markdown(summary)
+    print(f"{len(rows)} runs in experiments/runs.csv ({len(new)} new); curves.csv, summary.csv and EXPERIMENTS.md updated")
     for r in new:
         print("  added:", r["run_id"])
 
@@ -130,8 +174,9 @@ def write_csv(path, rows, fields):
         w.writerows(rows)
 
 
-def update_markdown(rows):
-    """One table per dataset; runs of the same experiment (different seeds) are averaged."""
+def summarize(rows):
+    """Average the runs of each experiment over seeds. Δ is paired: each run minus the baseline run of the
+    same dataset and seed, then averaged (± std over seeds). One dict per experiment, in table order."""
     out = []
     for ds in sorted({r["dataset"] for r in rows}):
         groups = {}
@@ -139,22 +184,46 @@ def update_markdown(rows):
             if r["dataset"] == ds:
                 groups.setdefault(r["run_id"].rsplit("_s", 1)[0], []).append(r)
         base = [g for g in groups.values() if g[0]["type"] == "baseline"]
-        base_mean = statistics.mean(r["mean_last3"] for r in base[0]) if base else None
-        has_pix = any(r["pixel_mean_last3"] != "" for g in groups.values() for r in g)
-        out.append(f"\n### {ds}\n")
-        out.append("| Experiment | Type | Change | Description | Seeds | AUROC (mean last 3) | Δ vs baseline | Last | Best (epoch) |"
-                   + (" Pixel AUROC (mean last 3) |" if has_pix else ""))
-        out.append("|---|---|---|---|---|---|---|---|---|" + ("---|" if has_pix else ""))
+        base_by_seed = {r["seed"]: r["mean_last3"] for r in base[0]} if base else {}
         for name, g in groups.items():
             m = [r["mean_last3"] for r in g]
-            auroc = f"{statistics.mean(m):.1f}" + (f" ± {statistics.stdev(m):.1f}" if len(m) > 1 else "")
-            delta = "—" if g[0]["type"] == "baseline" or base_mean is None else f"{statistics.mean(m) - base_mean:+.1f}"
-            last = statistics.mean(r["last"] for r in g)
-            best = f"{statistics.mean(r['best'] for r in g):.1f}" + (f" ({g[0]['best_epoch']})" if len(g) == 1 else "")
-            out.append(f"| {name} | {g[0]['type']} | {g[0]['change']} | {g[0]['description']} | "
-                       f"{', '.join(r['seed'] for r in g)} | **{auroc}** | {delta} | {last:.1f} | {best} |"
-                       + (f" {statistics.mean(r['pixel_mean_last3'] for r in g if r['pixel_mean_last3'] != ''):.1f} |"
-                          if has_pix else ""))
+            pix = [r["pixel_mean_last3"] for r in g if r["pixel_mean_last3"] != ""]
+            paired = [r["mean_last3"] - base_by_seed[r["seed"]] for r in g if r["seed"] in base_by_seed]
+            sd = lambda v: statistics.stdev(v) if len(v) > 1 else ""
+            out.append({
+                "dataset": ds, "experiment": name, "type": g[0]["type"], "change": g[0]["change"],
+                "description": g[0]["description"], "n_seeds": len(g), "seeds": " ".join(r["seed"] for r in g),
+                "mean_last3": statistics.mean(m), "std_last3": sd(m),
+                "delta_paired": "" if g[0]["type"] == "baseline" or not paired else statistics.mean(paired),
+                "delta_paired_std": "" if g[0]["type"] == "baseline" else sd(paired),
+                "n_better": "" if g[0]["type"] == "baseline" else sum(d > 0 for d in paired),
+                "pixel_mean_last3": statistics.mean(pix) if pix else "", "pixel_std": sd(pix) if pix else "",
+                "last": statistics.mean(r["last"] for r in g), "best": statistics.mean(r["best"] for r in g),
+                "best_epoch": g[0]["best_epoch"] if len(g) == 1 else "",
+            })
+    return out
+
+
+def update_markdown(summary):
+    """One table per dataset; runs of the same experiment (different seeds) are averaged (mean ± std)."""
+    pm = lambda v, s: f"{v:.1f}" + (f" ± {s:.1f}" if s != "" else "")
+    out = []
+    for ds in sorted({x["dataset"] for x in summary}):
+        xs = [x for x in summary if x["dataset"] == ds]
+        has_pix = any(x["pixel_mean_last3"] != "" for x in xs)
+        out.append(f"\n### {ds}\n")
+        out.append("| Experiment | Type | Change | Description | Seeds | AUROC (mean last 3) | Δ vs baseline (paired) | Better than baseline | Last | Best (epoch) |"
+                   + (" Pixel AUROC (mean last 3) |" if has_pix else ""))
+        out.append("|---|---|---|---|---|---|---|---|---|---|" + ("---|" if has_pix else ""))
+        for x in xs:
+            delta = "—" if x["delta_paired"] == "" else (f"{x['delta_paired']:+.1f}"
+                                                         + (f" ± {x['delta_paired_std']:.1f}" if x["delta_paired_std"] != "" else ""))
+            better = "—" if x["n_better"] == "" else f"{x['n_better']}/{x['n_seeds']} seeds"
+            best = f"{x['best']:.1f}" + (f" ({x['best_epoch']})" if x["best_epoch"] != "" else "")
+            out.append(f"| {x['experiment']} | {x['type']} | {x['change']} | {x['description']} | "
+                       f"{x['seeds'].replace(' ', ', ')} | **{pm(x['mean_last3'], x['std_last3'])}** | {delta} | {better} | "
+                       f"{x['last']:.1f} | {best} |"
+                       + (f" {pm(x['pixel_mean_last3'], x['pixel_std'])} |" if x["pixel_mean_last3"] != "" else (" |" if has_pix else "")))
     path = os.path.join(EXP, "EXPERIMENTS.md")
     with open(path, encoding="utf-8") as f:
         text = f.read()

@@ -65,3 +65,7 @@ prompts:
   ]
 # [added] anatomy-aware synthesis (C1): lesions >=50% inside the head mask (tools/make_brain_masks.py)
 anatomy_mask_dir: anatomy_masks
+# [added] keep raw evaluation data (per-image scores, last-3 checkpoints, final maps) in results/<run>/eval/
+save_eval_outputs: true
+# [added] tooling: also score this run's own trained model with C2 fused + C3 top 1% ("C1+C2+C3"); the main score stays C1 alone
+score_ablation: [C2C3]

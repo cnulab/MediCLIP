@@ -1,5 +1,7 @@
 # MediCLIP
 
+> **Course project (CS6890):** this fork adds a controlled reproduction and test-time scoring improvements (memory bank + top-1% score) behind config flags. See [experiments/README.md](experiments/README.md).
+
 **💡 This is the official implementation of the paper "MediCLIP: Adapting CLIP for Few-shot Medical Image Anomaly Detection"(MICCAI 2024) [[arxiv]](https://arxiv.org/abs/2405.11315)**.  
 
 MediCLIP is an efficient few-shot medical image anomaly detection method, demonstrating SOTA anomaly detection performance with very few normal medical images. MediCLIP integrates learnable prompts, adapters, and realistic medical image anomaly synthesis tasks.

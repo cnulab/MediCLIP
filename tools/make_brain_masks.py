@@ -7,7 +7,7 @@ No pretrained model is needed: the background of these MRI slices is nearly blac
 found by thresholding (Otsu), keeping the largest connected component and filling its holes.
 The mask is then eroded a little to drop the scalp/skull rim, since tumours lie inside the brain.
 
-    C:\\Users\\ishar\\anaconda3\\envs\\mediclip\\python.exe tools/make_brain_masks.py --source data/brainmri
+    python tools/make_brain_masks.py --source data/brainmri        # in the `mediclip` conda env
 
 Output: <source>/<out_dir>/<same relative path as image>.png, uint8, 1 = head (brain), 0 = background.
 """

@@ -6,7 +6,7 @@ optional anatomy-aware anomaly synthesis (config key `anatomy_mask_dir`).
 Runs ONCE, offline, in a separate env (`cxrseg`, = mediclip + torchxrayvision==1.2.4) so the
 `mediclip` env stays identical to the paper's requirements:
 
-    C:\\Users\\ishar\\anaconda3\\envs\\cxrseg\\python.exe tools/make_cxr_masks.py --source data/chexpert
+    python tools/make_cxr_masks.py --source data/chexpert        # in the `cxrseg` conda env
 
 Segmenter: torchxrayvision PSPNet trained on ChestX-Det (14 anatomical structures).
 Output: <source>/<out_dir>/<same relative path as image>.png, uint8 bit flags:

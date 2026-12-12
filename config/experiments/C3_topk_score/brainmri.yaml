@@ -1,0 +1,74 @@
+# NOTE: the tracked C2/C3 results come from the baseline runs (score_ablation: true), which score the
+# same trained model with and without this change. This config switches the change on for a run of
+# its own (e.g. to use it as the main score); such a run is a separate training run, so expect 1-3
+# points of run-to-run noise when comparing it with the baseline.
+# --- experiment tracking (read by tools/collect_results.py, ignored by training) ---
+exp_name: brainmri_C3_topk_score
+exp_type: major             # baseline | major | variation
+exp_change: "C3"
+exp_description: "Image score = mean of the top 1% pixels (test-time only, no training change; standalone run)"
+# ------------------------------------------------------------------------------
+version: v1.0.0
+random_seed: 100
+
+data_root: data
+train_dataset: brainmri
+test_datasets: [brainmri]
+
+
+epoch: 50
+batch_size: 8
+
+print_freq_step: 10
+val_freq_epoch: 5
+
+image_size: 224
+model_name: ViT-L-14
+layers_out: [12,18,24]
+
+anomaly_tasks:
+  CutpasteTask: 0.25
+  GaussIntensityChangeTask: 0.25
+  SourceTask: 0.25
+  IdentityTask: 0.25
+
+
+prompt_maker: coop
+n_learnable_token: 8
+CSC: True
+class_token_positions: [end]
+
+save_root: results
+
+prompts:
+  normal: [
+    normal,
+    healthy,
+    negative,
+    unremarkable,
+    clear,
+    asymptomatic,
+    normal findings,
+    no findings,
+    in good health,
+    no evidence of disease
+  ]
+
+  abnormal: [
+        abnormal,
+        positive,
+        symptomatic,
+        disease,
+        lesion,
+        pathological,
+        impaired,
+        evidence of disease,
+        abnormal finding,
+        pathological condition,
+        pathological abnormality
+  ]
+# [added] keep raw evaluation data (per-image scores, last-3 checkpoints, final maps) in results/<run>/eval/
+save_eval_outputs: true
+# [added] C3: image score = mean of the top `topk_ratio` fraction of pixels (original: highest pixel)
+image_score: topk
+topk_ratio: 0.01

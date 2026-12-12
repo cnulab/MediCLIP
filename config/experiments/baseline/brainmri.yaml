@@ -63,3 +63,8 @@ prompts:
         pathological condition,
         pathological abnormality
   ]
+# [added] keep raw evaluation data (per-image scores, last-3 checkpoints, final maps) in results/<run>/eval/
+save_eval_outputs: true
+# [added] tooling: at every validation also score the SAME trained model with the C2 (memory bank) and
+# C3 (top-k image score) variants; each variant becomes its own tracker row. The main score stays original.
+score_ablation: true

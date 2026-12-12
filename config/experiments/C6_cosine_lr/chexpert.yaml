@@ -1,0 +1,70 @@
+# --- experiment tracking (read by tools/collect_results.py, ignored by training) ---
+exp_name: chexpert_C6_cosine_lr
+exp_type: major             # baseline | major | variation
+exp_change: C6
+exp_description: "Cosine learning-rate decay (original: fixed 0.001)"
+# ------------------------------------------------------------------------------
+version: v1.0.0
+random_seed: 100
+
+data_root: data
+
+train_dataset: chexpert
+test_datasets: [chexpert]
+
+epoch: 50
+batch_size: 8
+
+print_freq_step: 10
+val_freq_epoch: 5
+
+image_size: 224
+model_name: ViT-L-14
+layers_out: [12,18,24]
+
+anomaly_tasks:
+  CutpasteTask: 0.25
+  GaussIntensityChangeTask: 0.25
+  SourceTask: 0.25
+  IdentityTask: 0.25
+
+
+prompt_maker: coop
+n_learnable_token: 8
+CSC: True
+class_token_positions: [end]
+
+
+save_root: results
+
+prompts:
+  normal: [
+    normal,
+    healthy,
+    negative,
+    unremarkable,
+    clear,
+    asymptomatic,
+    normal findings,
+    no findings,
+    in good health,
+    no evidence of disease
+  ]
+
+  abnormal: [
+        abnormal,
+        positive,
+        symptomatic,
+        disease,
+        lesion,
+        pathological,
+        impaired,
+        evidence of disease,
+        abnormal finding,
+        pathological condition,
+        pathological abnormality
+  ]
+# [added] keep raw evaluation data (per-image scores, last-3 checkpoints, final maps) in results/<run>/eval/
+save_eval_outputs: true
+# [added] C6: cosine learning-rate decay from 0.001 towards 0 over the run
+lr_schedule: cosine

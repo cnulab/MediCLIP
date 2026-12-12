@@ -11,7 +11,8 @@ A dedicated conda env `mediclip` holds the repo's pinned versions:
 | numpy | 1.22.4 (imgaug 0.4.0 breaks on numpy >= 1.24) |
 | others | exactly as in `requirements.txt` |
 
-Interpreter: `C:\Users\ishar\anaconda3\envs\mediclip\python.exe`
+Activate it before running anything (`conda activate mediclip`); every `python` command
+below assumes this env is active.
 
 `sklearn==0.0` from `requirements.txt` was **skipped on purpose**: it is a deprecated
 placeholder package that PyPI now refuses to install. `scikit-learn==1.1.2` is the real one.
@@ -26,11 +27,15 @@ conda create -n mediclip python=3.9 -y
 ```
 
 ```powershell
-C:\Users\ishar\anaconda3\envs\mediclip\python.exe -m pip install torch==1.11.0+cu113 torchvision==0.12.0+cu113 --extra-index-url https://download.pytorch.org/whl/cu113
+conda activate mediclip
 ```
 
 ```powershell
-C:\Users\ishar\anaconda3\envs\mediclip\python.exe -m pip install Pillow==9.1.1 scikit-image==0.19.3 scikit-learn==1.1.2 opencv-python==4.6.0.66 grad_cam==1.4.3 tqdm==4.61.2 PyYAML==6.0 easydict==1.9 ftfy==6.1.3 regex==2023.12.25 imgaug==0.4.0 numpy==1.22.4 gdown
+python -m pip install torch==1.11.0+cu113 torchvision==0.12.0+cu113 --extra-index-url https://download.pytorch.org/whl/cu113
+```
+
+```powershell
+python -m pip install Pillow==9.1.1 scikit-image==0.19.3 scikit-learn==1.1.2 opencv-python==4.6.0.66 grad_cam==1.4.3 tqdm==4.61.2 PyYAML==6.0 easydict==1.9 ftfy==6.1.3 regex==2023.12.25 imgaug==0.4.0 numpy==1.22.4 gdown
 ```
 
 ## Data and weights
@@ -38,11 +43,11 @@ C:\Users\ishar\anaconda3\envs\mediclip\python.exe -m pip install Pillow==9.1.1 s
 - `data/brainmri/` is downloaded (authors' Google Drive link). For BUSI and CheXpert, download
   the zips from the links in `data/README.md` and unzip them into `data/`.
 - CLIP ViT-L/14 weights (930 MB) download automatically on the first run to
-  `C:\Users\ishar\.cache\clip\ViT-L-14.pt`.
+  `~/.cache/clip/ViT-L-14.pt` (on Windows `%USERPROFILE%\.cache\clip\`).
 
 ## PyCharm
 
-1. Open `C:\Projects\VLM\MediCLIP` as a project.
+1. Open the repository folder as a project.
 2. Settings → Project → Python Interpreter → Add Interpreter → Add Local Interpreter →
    Conda Environment → *Use existing* → `mediclip`.
 3. The run configurations in `.run/` appear in the run dropdown automatically:
@@ -61,7 +66,7 @@ All changes (minor and major), experiment runs, results and figures are tracked 
 `C1_anatomy/chexpert.yaml`). After a run finishes, update the tracker (it finds new runs by itself):
 
 ```powershell
-C:\Users\ishar\anaconda3\envs\mediclip\python.exe tools/collect_results.py
+python tools/collect_results.py
 ```
 
 ### Optional features added on top of the original code
@@ -70,19 +75,26 @@ C:\Users\ishar\anaconda3\envs\mediclip\python.exe tools/collect_results.py
 |---|---|
 | Reproducible runs | `train.py ... --seed 100` |
 | Quick code check (smoke test, not tracked) | `train.py ... --epochs 5` |
+| Keep raw evaluation data (per-image scores every validation, checkpoints at the last 3 validations, final-epoch anomaly maps at 112 px, the 16 support-set filenames) in `results/<run>/eval/` | config `save_eval_outputs: true` (on in all `config/experiments/` configs) |
 | Anatomy-aware anomaly placement (C1) | config `anatomy_mask_dir: anatomy_masks` (CheXpert and BrainMRI; masks in `data/<dataset>/anatomy_masks/`) |
+| Memory-bank scoring at test time (C2) | config `memory_bank: fused` (text map + memory map, weight `memory_weight: 0.5`) or `memory_bank: only` |
+| Top-k image score (C3) | config `image_score: topk` (mean of the top `topk_ratio: 0.01` = 1% of pixels) |
+| Score the same model with all C2/C3 variants (ablation, logged as extra tracker rows) | config `score_ablation: true` (all variants, on in `baseline/`) or a list, e.g. `score_ablation: [C2C3]` (in `C1_anatomy/`) |
+| Score a finished run's saved checkpoints (epochs 40/45/50) with a scoring variant, no training | `python tools/rescore_checkpoints.py --run results/<timestamp> --variants C2C3` (writes `rescore.log`; the collector reads it) |
+| Cosine learning-rate decay (C6) | config `lr_schedule: cosine` |
 
 BrainMRI head masks (simple thresholding, a few seconds, `mediclip` env):
 
 ```powershell
-C:\Users\ishar\anaconda3\envs\mediclip\python.exe tools/make_brain_masks.py --source data/brainmri
+python tools/make_brain_masks.py --source data/brainmri
 ```
 
 Regenerating the CheXpert lung and heart masks (only needed if `data/chexpert` changes) uses the
 separate `cxrseg` env (= mediclip + `torchxrayvision==1.2.4`, the last version that works with torch 1.11):
 
 ```powershell
-C:\Users\ishar\anaconda3\envs\cxrseg\python.exe tools/make_cxr_masks.py --source data/chexpert
+conda activate cxrseg
+python tools/make_cxr_masks.py --source data/chexpert
 ```
 
 ## Notes for reimplementation

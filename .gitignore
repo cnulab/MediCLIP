@@ -2,3 +2,19 @@ data/*/
 results/
 vis_results/
 .idea/
+# Python bytecode
+__pycache__/
+
+# Report and presentation: build scripts and outputs stay local
+report/
+
+# All figures live in experiments/figures/. Only plots and diagrams without dataset images are
+# committed (whitelist). Excluded: figures with dataset images (CheXpert's licence forbids
+# redistribution; BrainMRI's terms are unclear) and figures copied from the MediCLIP paper.
+experiments/figures/*
+!experiments/figures/fig1_pipeline.png
+!experiments/figures/fig2_curves.png
+!experiments/figures/slide_curves_baseline.png
+
+# Working notes (long project log, includes report/slide workflow)
+PROJECT_KNOWLEDGE.md
